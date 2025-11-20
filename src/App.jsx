@@ -1,11 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Globe, User, Bot, Upload, FileText, Crown, LogOut, LogIn, X } from 'lucide-react';
+import { Send, Globe, User, Bot, Upload, FileText, Crown, LogOut, LogIn, X, Loader2 } from 'lucide-react';
 
 const MigrantTaxAI = () => {
   // --- 狀態管理 ---
-  // 核心狀態：使用者等級預設為 'guest' (未註冊體驗用戶)
   const [userType, setUserType] = useState('guest'); // 'guest' | 'free' | 'premium'
-  const [showLoginModal, setShowLoginModal] = useState(false); // 控制登入彈窗
+  const [showLoginModal, setShowLoginModal] = useState(false);
   
   const [language, setLanguage] = useState('zh');
   const [showLangMenu, setShowLangMenu] = useState(false);
@@ -14,16 +13,20 @@ const MigrantTaxAI = () => {
   // 訊息與輸入框
   const [messages, setMessages] = useState([]);
   const [inputValue, setInputValue] = useState('');
+  const [isLoading, setIsLoading] = useState(false); // 新增：載入中狀態
   
   // 計數器
   const [msgCount, setMsgCount] = useState(0);
   const [fileCount, setFileCount] = useState(0);
   
-  // --- 定義 3 個等級的額度限制 ---
+  // 後端 API 網址 (你的 Render 網址)
+  const API_URL = "https://migrant-tax-backend.onrender.com/chat";
+
+  // 額度限制
   const LIMITS = {
-    guest: { files: 0, messages: 5 },     // 未註冊：只能體驗 5 句對話，不能上傳
-    free: { files: 3, messages: 50 },     // 免費會員：標準額度
-    premium: { files: 100, messages: 1000 } // 付費會員：高額度
+    guest: { files: 0, messages: 5 },
+    free: { files: 3, messages: 50 },
+    premium: { files: 100, messages: 1000 }
   };
 
   // 自動捲動
@@ -33,7 +36,7 @@ const MigrantTaxAI = () => {
   };
   useEffect(() => {
     scrollToBottom();
-  }, [messages]);
+  }, [messages, isLoading]); // 當訊息或載入狀態改變時捲動
 
   // --- 多語系設定 ---
   const languages = {
@@ -64,14 +67,10 @@ const MigrantTaxAI = () => {
       emptyStateSubtitle: '無需登入即可開始體驗，或登入解鎖更多功能',
       inputPlaceholder: '輸入您的稅務問題...',
       questions: ['我需要報稅嗎？', '如何申請退稅？', '稅率是多少？', '報稅期限？'],
-      
-      // 限制提示
       limitMsgGuest: '體驗次數已達上限！請登入以繼續使用。',
       limitMsgFree: '免費額度已達上限！請升級會員。',
       limitFileGuest: '訪客無法上傳文件，請登入以使用此功能。',
       limitFileFree: '文件上傳額度已達上限！請升級會員。',
-      
-      // 登入彈窗
       loginTitle: '選擇登入身分',
       loginSubtitle: '登入以保存紀錄並獲得更多額度',
       planFree: '免費會員',
@@ -79,7 +78,8 @@ const MigrantTaxAI = () => {
       planPremium: '付費會員',
       planPremiumDesc: '無限制上傳 / 專業諮詢',
       btnLoginFree: '以免費會員登入',
-      btnLoginPremium: '以付費會員登入'
+      btnLoginPremium: '以付費會員登入',
+      errorMsg: '抱歉，連線發生錯誤，請稍後再試。'
     },
     en: {
       appTitle: 'Tax AI Assistant',
@@ -111,9 +111,9 @@ const MigrantTaxAI = () => {
       planPremium: 'Premium Plan',
       planPremiumDesc: 'Unlimited access',
       btnLoginFree: 'Login as Free User',
-      btnLoginPremium: 'Login as Premium User'
+      btnLoginPremium: 'Login as Premium User',
+      errorMsg: 'Sorry, an error occurred. Please try again.'
     },
-    // ... 其他語言可依此類推，為節省篇幅先省略，實際使用時可補上 ...
     vi: {
       appTitle: 'Trợ Lý Thuế AI',
       guestName: 'Khách',
@@ -144,7 +144,8 @@ const MigrantTaxAI = () => {
       planPremium: 'Cao cấp',
       planPremiumDesc: 'Không giới hạn',
       btnLoginFree: 'Đăng nhập Miễn phí',
-      btnLoginPremium: 'Đăng nhập Cao cấp'
+      btnLoginPremium: 'Đăng nhập Cao cấp',
+      errorMsg: 'Xin lỗi, đã xảy ra lỗi. Vui lòng thử lại.'
     },
     id: {
       appTitle: 'Asisten Pajak AI',
@@ -176,7 +177,8 @@ const MigrantTaxAI = () => {
       planPremium: 'Premium',
       planPremiumDesc: 'Akses tak terbatas',
       btnLoginFree: 'Masuk Gratis',
-      btnLoginPremium: 'Masuk Premium'
+      btnLoginPremium: 'Masuk Premium',
+      errorMsg: 'Maaf, terjadi kesalahan. Silakan coba lagi.'
     },
     th: {
       appTitle: 'ผู้ช่วยภาษี AI',
@@ -208,58 +210,78 @@ const MigrantTaxAI = () => {
       planPremium: 'พรีเมียม',
       planPremiumDesc: 'ไม่จำกัด',
       btnLoginFree: 'เข้าสู่ระบบฟรี',
-      btnLoginPremium: 'เข้าสู่ระบบพรีเมียม'
+      btnLoginPremium: 'เข้าสู่ระบบพรีเมียม',
+      errorMsg: 'ขออภัย เกิดข้อผิดพลาด โปรดลองอีกครั้ง'
     }
   };
 
   const t = translations[language];
   const quickQuestions = t.questions;
 
-  // --- 核心邏輯區 ---
+  // --- 核心邏輯區 (串接後端) ---
 
   // 發送訊息
-  const handleSend = (text) => {
+  const handleSend = async (text) => {
     if (!text || !text.trim()) return;
 
     // 1. 檢查訊息額度
     const limit = LIMITS[userType].messages;
     if (msgCount >= limit) {
-      // 根據身分顯示不同提示
       if (userType === 'guest') {
         alert(t.limitMsgGuest);
-        setShowLoginModal(true); // 訪客達到上限，自動跳出登入窗
+        setShowLoginModal(true);
       } else {
         alert(t.limitMsgFree);
       }
       return;
     }
 
-    // 2. 執行發送
+    // 2. 顯示使用者訊息
     setMsgCount(prev => prev + 1);
     const userMsg = { type: 'user', text: text };
     setMessages(prev => [...prev, userMsg]);
     setInputValue('');
+    
+    // 3. 顯示載入中狀態
+    setIsLoading(true);
 
-    // 3. 模擬回覆
-    setTimeout(() => {
-      const botMsg = { 
-        type: 'bot', 
-        text: `(模擬回覆) 關於「${text}」，根據規定...` 
-      };
+    // 4. 呼叫後端 API
+    try {
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ message: text }),
+      });
+
+      if (!response.ok) {
+        throw new Error('Network response was not ok');
+      }
+
+      const data = await response.json();
+      
+      // 5. 顯示 AI 回答
+      const botMsg = { type: 'bot', text: data.reply };
       setMessages(prev => [...prev, botMsg]);
-    }, 600);
+
+    } catch (error) {
+      console.error("API Error:", error);
+      const errorBotMsg = { type: 'bot', text: t.errorMsg };
+      setMessages(prev => [...prev, errorBotMsg]);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // 檔案上傳
   const handleFileUpload = () => {
-    // 1. 檢查文件額度
     const limit = LIMITS[userType].files;
     
-    // 特殊處理：如果是訪客 (limit為0)，直接擋下
     if (limit === 0) {
       alert(t.limitFileGuest);
       setShowUploadMenu(false);
-      setShowLoginModal(true); // 跳出登入窗引導
+      setShowLoginModal(true);
       return;
     }
 
@@ -269,7 +291,6 @@ const MigrantTaxAI = () => {
       return;
     }
 
-    // 2. 執行上傳
     setFileCount(prev => prev + 1);
     alert("模擬上傳成功！文件計數 +1");
     setShowUploadMenu(false);
@@ -279,7 +300,6 @@ const MigrantTaxAI = () => {
   const handleLogin = (type) => {
     setUserType(type);
     setShowLoginModal(false);
-    // 登入後重置計數器 (讓用戶有重新開始的感覺)
     setMsgCount(0);
     setFileCount(0);
     setMessages([]); 
@@ -297,7 +317,7 @@ const MigrantTaxAI = () => {
   return (
     <div className="flex flex-col h-screen bg-gradient-to-br from-blue-50 to-indigo-100 relative">
       
-      {/* 登入彈窗 (Modal) */}
+      {/* 登入彈窗 */}
       {showLoginModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-8 relative animate-fade-in">
@@ -317,7 +337,6 @@ const MigrantTaxAI = () => {
             </div>
 
             <div className="space-y-4">
-              {/* 免費會員選項 */}
               <button
                 onClick={() => handleLogin('free')}
                 className="w-full p-4 border-2 border-blue-100 rounded-xl hover:border-blue-500 hover:bg-blue-50 transition-all flex items-center justify-between group"
@@ -331,7 +350,6 @@ const MigrantTaxAI = () => {
                 </div>
               </button>
 
-              {/* 付費會員選項 */}
               <button
                 onClick={() => handleLogin('premium')}
                 className="w-full p-4 border-2 border-yellow-100 rounded-xl hover:border-yellow-500 hover:bg-yellow-50 transition-all flex items-center justify-between group"
@@ -353,8 +371,6 @@ const MigrantTaxAI = () => {
       <div className="bg-white shadow-md">
         <div className="max-w-4xl mx-auto px-4 py-4">
           <div className="flex items-center justify-between mb-3">
-            
-            {/* 左側 Logo 與 身分顯示 */}
             <div className="flex items-center gap-3">
               <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
                 userType === 'guest' ? 'bg-gray-400' : 'bg-gradient-to-br from-blue-500 to-indigo-600'
@@ -364,7 +380,6 @@ const MigrantTaxAI = () => {
               <div>
                 <h1 className="text-xl font-bold text-gray-800">{t.appTitle}</h1>
                 <div className="flex items-center gap-2 text-xs">
-                  {/* 根據等級顯示不同標籤 */}
                   {userType === 'guest' && (
                     <span className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full font-medium">
                       {t.guestName}
@@ -386,9 +401,7 @@ const MigrantTaxAI = () => {
               </div>
             </div>
             
-            {/* 右側選單 */}
             <div className="flex items-center gap-2">
-              {/* 語言切換 */}
               <div className="relative">
                 <button
                   onClick={() => setShowLangMenu(!showLangMenu)}
@@ -418,7 +431,6 @@ const MigrantTaxAI = () => {
                 )}
               </div>
 
-              {/* 登入/登出按鈕 (根據狀態切換) */}
               {userType === 'guest' ? (
                 <button
                   onClick={() => setShowLoginModal(true)}
@@ -439,7 +451,6 @@ const MigrantTaxAI = () => {
             </div>
           </div>
 
-          {/* 使用額度顯示 */}
           <div className="flex gap-4 text-xs">
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-blue-500" />
@@ -456,7 +467,6 @@ const MigrantTaxAI = () => {
           </div>
         </div>
 
-        {/* 快速問題 */}
         <div className="border-t border-gray-200 px-4 py-3">
           <div className="max-w-4xl mx-auto">
             <div className="flex items-center justify-between mb-2">
@@ -474,7 +484,8 @@ const MigrantTaxAI = () => {
                 <button
                   key={idx}
                   onClick={() => handleSend(q)}
-                  className="px-3 py-2 bg-blue-50 text-blue-600 rounded-full text-sm whitespace-nowrap hover:bg-blue-100 transition-colors border border-blue-200"
+                  disabled={isLoading}
+                  className="px-3 py-2 bg-blue-50 text-blue-600 rounded-full text-sm whitespace-nowrap hover:bg-blue-100 transition-colors border border-blue-200 disabled:opacity-50"
                 >
                   {q}
                 </button>
@@ -517,10 +528,27 @@ const MigrantTaxAI = () => {
                       : 'bg-white text-gray-800 shadow-sm border border-gray-200'
                   }`}
                 >
-                  <p className="text-sm leading-relaxed">{msg.text}</p>
+                  {/* 這裡可以支援 Markdown，目前先用 whitespace-pre-wrap 保持換行 */}
+                  <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.text}</p>
                 </div>
               </div>
             ))
+          )}
+          
+          {/* 載入中動畫 */}
+          {isLoading && (
+            <div className="flex gap-3 flex-row">
+               <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 bg-blue-500">
+                  <Bot className="w-5 h-5 text-white" />
+               </div>
+               <div className="px-4 py-3 bg-white rounded-2xl shadow-sm border border-gray-200">
+                  <div className="flex gap-1">
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce"></div>
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-100"></div>
+                    <div className="w-2 h-2 bg-gray-400 rounded-full animate-bounce delay-200"></div>
+                  </div>
+               </div>
+            </div>
           )}
           <div ref={messagesEndRef} />
         </div>
@@ -529,8 +557,6 @@ const MigrantTaxAI = () => {
       {/* 輸入區域 */}
       <div className="bg-white border-t border-gray-200 px-4 py-4">
         <div className="max-w-4xl mx-auto flex gap-3 items-end relative">
-          
-          {/* 圖片上傳按鈕 */}
           <div className="relative group">
             <button 
               onClick={() => setShowUploadMenu(!showUploadMenu)}
@@ -539,13 +565,11 @@ const MigrantTaxAI = () => {
               <Upload className="w-5 h-5" />
             </button>
             
-            {/* 懸停提示 */}
             <div className="absolute bottom-14 left-1/2 transform -translate-x-1/2 px-3 py-2 bg-gray-800 text-white text-xs rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap">
               {t.remainingTooltip} {userType === 'premium' ? t.unlimited : `${LIMITS[userType].files - fileCount}`}
               <div className="absolute bottom-0 left-1/2 transform -translate-x-1/2 translate-y-1/2 rotate-45 w-2 h-2 bg-gray-800"></div>
             </div>
             
-            {/* 上傳選單 */}
             {showUploadMenu && (
               <div className="absolute bottom-14 left-0 w-64 bg-white rounded-lg shadow-xl border border-gray-200 overflow-hidden z-40">
                 <button 
@@ -576,13 +600,13 @@ const MigrantTaxAI = () => {
             )}
           </div>
           
-          {/* 輸入框 */}
           <input
             type="text"
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             placeholder={t.inputPlaceholder}
-            className="flex-1 px-4 py-3 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            disabled={isLoading}
+            className="flex-1 px-4 py-3 border border-gray-300 rounded-full focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-50"
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 handleSend(inputValue);
@@ -590,12 +614,12 @@ const MigrantTaxAI = () => {
             }}
           />
           
-          {/* 發送按鈕 */}
           <button 
             onClick={() => handleSend(inputValue)}
-            className="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 text-white rounded-full flex items-center justify-center hover:from-blue-600 hover:to-indigo-700 transition-all shadow-lg"
+            disabled={isLoading || !inputValue.trim()}
+            className="w-12 h-12 bg-gradient-to-br from-blue-500 to-indigo-600 text-white rounded-full flex items-center justify-center hover:from-blue-600 hover:to-indigo-700 transition-all shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            <Send className="w-5 h-5" />
+            {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
           </button>
         </div>
       </div>
