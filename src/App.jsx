@@ -13,13 +13,13 @@ const MigrantTaxAI = () => {
   // 訊息與輸入框
   const [messages, setMessages] = useState([]);
   const [inputValue, setInputValue] = useState('');
-  const [isLoading, setIsLoading] = useState(false); // 新增：載入中狀態
+  const [isLoading, setIsLoading] = useState(false);
   
   // 計數器
   const [msgCount, setMsgCount] = useState(0);
   const [fileCount, setFileCount] = useState(0);
   
-  // 後端 API 網址 (你的 Render 網址)
+  // 後端 API 網址 (Render)
   const API_URL = "https://migrant-tax-backend.onrender.com/chat";
 
   // 額度限制
@@ -36,7 +36,7 @@ const MigrantTaxAI = () => {
   };
   useEffect(() => {
     scrollToBottom();
-  }, [messages, isLoading]); // 當訊息或載入狀態改變時捲動
+  }, [messages, isLoading]);
 
   // --- 多語系設定 ---
   const languages = {
@@ -252,7 +252,11 @@ const MigrantTaxAI = () => {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ message: text }),
+        // --- 這裡傳送語言代碼給後端 ---
+        body: JSON.stringify({ 
+          message: text,
+          language: language 
+        }),
       });
 
       if (!response.ok) {
